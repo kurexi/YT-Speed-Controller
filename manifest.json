@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "My Private YT Speed Controller",
+  "version": "1.0",
+  "description": "Adjusts YouTube playback speed locally using hotkeys.",
+  "permissions": ["activeTab"],
+  "content_scripts": [
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["content.js"]
+    }
+  ]
+}
