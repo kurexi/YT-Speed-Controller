@@ -1,21 +1,55 @@
-// Function to build and inject the persistent speed indicator
-function setupSpeedIndicator() {
+// A unique key to save your speed data in the browser's storage
+const STORAGE_KEY = 'yt-custom-playback-speed';
+
+// Helper functions to get and save the speed
+function getStoredSpeed() {
+  // Retrieve the saved speed, or default to 1.0 if none exists
+  return parseFloat(localStorage.getItem(STORAGE_KEY)) || 1.0;
+}
+
+function saveSpeed(speed) {
+  localStorage.setItem(STORAGE_KEY, speed);
+}
+
+// Function to inject our UI and apply the saved speed
+function setupSpeedController() {
   const video = document.querySelector('video');
   const playerContainer = document.querySelector('.html5-video-player');
 
-  // If the video player isn't fully loaded yet, do nothing and wait for the next check
   if (!video || !playerContainer) return;
 
-  // If our indicator already exists, we don't need to recreate it
+  // 1. Instantly apply the stored speed when the player is found
+  video.playbackRate = getStoredSpeed();
+
+  // 2. Ensure speed is enforced when the video source file changes 
+  // (YouTube sometimes swaps the video file inside the same <video> tag)
+  video.addEventListener('loadeddata', () => {
+    video.playbackRate = getStoredSpeed();
+  });
+
+  // 3. Catch manual speed changes from YouTube's native gear menu
+  video.addEventListener('ratechange', () => {
+    // Only save if the video is fully loaded, to ignore YouTube's initial setup quirks
+    if (video.readyState === 4) {
+      saveSpeed(video.playbackRate);
+      
+      // Update the UI text if the indicator exists
+      const indicator = document.getElementById('yt-persistent-speed-indicator');
+      if (indicator) {
+        indicator.textContent = `Speed: ${video.playbackRate.toFixed(2)}x`;
+      }
+    }
+  });
+
+  // If our indicator already exists, we stop here so we don't duplicate it
   if (document.getElementById('yt-persistent-speed-indicator')) return;
 
-  // 1. Create the indicator UI
+  // --- BUILD THE UI ---
   const indicator = document.createElement('div');
   indicator.id = 'yt-persistent-speed-indicator';
   
-  // Style it to sit at the top left
   indicator.style.position = 'absolute';
-  indicator.style.top = '60px'; // Set slightly lower to avoid overlapping YouTube's video title
+  indicator.style.top = '60px'; 
   indicator.style.left = '20px';
   indicator.style.zIndex = '99999';
   indicator.style.backgroundColor = 'rgba(0, 0, 0, 0.6)';
@@ -25,31 +59,15 @@ function setupSpeedIndicator() {
   indicator.style.fontSize = '14px';
   indicator.style.fontWeight = 'bold';
   indicator.style.fontFamily = 'Roboto, Arial, sans-serif';
-  indicator.style.pointerEvents = 'none'; // Ensures you can still click the video behind it
-  
-  // Match YouTube's native fade animation perfectly
+  indicator.style.pointerEvents = 'none'; 
   indicator.style.transition = 'opacity 0.25s cubic-bezier(0.0,0.0,0.2,1)';
 
-  // Append it to YouTube's main player container
   playerContainer.appendChild(indicator);
+  indicator.textContent = `Speed: ${video.playbackRate.toFixed(2)}x`;
 
-  // 2. Function to update the text based on current speed
-  const updateSpeedText = () => {
-    indicator.textContent = `Speed: ${video.playbackRate.toFixed(2)}x`;
-  };
-
-  // Run it once immediately to set the initial text
-  updateSpeedText();
-
-  // 3. Listen to the video's native 'ratechange' event. 
-  // This is better than putting it in the hotkey logic because it will also update 
-  // if you change the speed using YouTube's built-in gear menu!
-  video.addEventListener('ratechange', updateSpeedText);
-
-  // 4. Inject a custom CSS rule to sync visibility with YouTube's controls
+  // Inject CSS to sync with YouTube's auto-hide controls
   const style = document.createElement('style');
   style.textContent = `
-    /* When YouTube hides its controls, it adds .ytp-autohide. We use this to hide our indicator! */
     .html5-video-player.ytp-autohide #yt-persistent-speed-indicator {
       opacity: 0 !important;
     }
@@ -57,12 +75,21 @@ function setupSpeedIndicator() {
   document.head.appendChild(style);
 }
 
-// Because YouTube acts like a Single Page Application (it doesn't do full page reloads 
-// when you click a new video), we use an interval to ensure our UI is always attached.
-setInterval(setupSpeedIndicator, 1000);
+// --- EVENT DRIVEN INITIALIZATION ---
+// Instead of setInterval, we wait for YouTube to tell us it navigated to a new video
+document.addEventListener('yt-navigate-finish', () => {
+  // We use a tiny 500ms delay to give YouTube's DOM time to render the player elements
+  setTimeout(setupSpeedController, 500);
+});
+
+// Also run once on the initial page load (for the very first video you open)
+window.addEventListener('load', () => {
+  setTimeout(setupSpeedController, 500);
+});
 
 // --- HOTKEY LOGIC ---
 document.addEventListener('keydown', (event) => {
+  // Ignore hotkeys if typing in a search bar or comment box
   const activeEl = document.activeElement;
   if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
     return;
@@ -71,11 +98,19 @@ document.addEventListener('keydown', (event) => {
   const video = document.querySelector('video');
   if (!video) return;
 
+  let newSpeed = getStoredSpeed();
+
   if (event.key === '[') {
-    video.playbackRate = Math.max(0.25, video.playbackRate - 0.25);
+    newSpeed = Math.max(0.25, newSpeed - 0.25);
   } else if (event.key === ']') {
-    video.playbackRate = Math.min(16.0, video.playbackRate + 0.25);
+    newSpeed = Math.min(16.0, newSpeed + 0.25);
   } else if (event.key === '\\') {
-    video.playbackRate = 1.0;
+    newSpeed = 1.0;
+  } else {
+    return; // If it's not our hotkey, do nothing
   }
+
+  // Apply to video and save to local storage
+  video.playbackRate = newSpeed;
+  saveSpeed(newSpeed);
 });
