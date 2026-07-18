@@ -1,6 +1,7 @@
 // A unique key to save your speed data in the browser's storage
 const STORAGE_KEY = 'yt-custom-playback-speed';
 let indicatorTimeout; // NEW: Variable to manage our fade-out timer
+let setupObserver;
 
 // Helper functions to get and save the speed
 function getStoredSpeed() {
@@ -16,41 +17,45 @@ function setupSpeedController() {
   const video = document.querySelector('video');
   const playerContainer = document.querySelector('.html5-video-player');
 
-  if (!video || !playerContainer) return;
+  if (!video || !playerContainer) return false;
 
   // 1. Instantly apply the stored speed when the player is found
   video.playbackRate = getStoredSpeed();
 
-  // 2. Ensure speed is enforced when the video source file changes
-  video.addEventListener('loadeddata', () => {
-    video.playbackRate = getStoredSpeed();
-  });
+  if (!video.dataset.speedControllerBound) {
+    video.dataset.speedControllerBound = 'true';
 
-  // 3. Catch speed changes (both manual and hotkey) and update UI
-  video.addEventListener('ratechange', () => {
-    if (video.readyState === 4) {
-      saveSpeed(video.playbackRate);
-      
-      const indicator = document.getElementById('yt-persistent-speed-indicator');
-      if (indicator) {
-        indicator.textContent = `Speed: ${video.playbackRate.toFixed(2)}x`;
+    // 2. Ensure speed is enforced when the video source file changes
+    video.addEventListener('loadeddata', () => {
+      video.playbackRate = getStoredSpeed();
+    });
+
+    // 3. Catch speed changes (both manual and hotkey) and update UI
+    video.addEventListener('ratechange', () => {
+      if (video.readyState === 4) {
+        saveSpeed(video.playbackRate);
         
-        // --- NEW: FORCE SHOW LOGIC ---
-        // Add the class that overrides the hidden state
-        indicator.classList.add('force-show');
-        
-        // Clear any existing timers, then set a new one to remove the class after 2 seconds
-        clearTimeout(indicatorTimeout);
-        indicatorTimeout = setTimeout(() => {
-          indicator.classList.remove('force-show');
-        }, 2000); 
-        // -----------------------------
+        const indicator = document.getElementById('yt-persistent-speed-indicator');
+        if (indicator) {
+          indicator.textContent = `Speed: ${video.playbackRate.toFixed(2)}x`;
+          
+          // --- NEW: FORCE SHOW LOGIC ---
+          // Add the class that overrides the hidden state
+          indicator.classList.add('force-show');
+          
+          // Clear any existing timers, then set a new one to remove the class after 2 seconds
+          clearTimeout(indicatorTimeout);
+          indicatorTimeout = setTimeout(() => {
+            indicator.classList.remove('force-show');
+          }, 2000); 
+          // -----------------------------
+        }
       }
-    }
-  });
+    });
+  }
 
   // If our indicator already exists, stop here
-  if (document.getElementById('yt-persistent-speed-indicator')) return;
+  if (document.getElementById('yt-persistent-speed-indicator')) return true;
 
   // --- BUILD THE UI ---
   const indicator = document.createElement('div');
@@ -81,16 +86,38 @@ function setupSpeedController() {
     }
   `;
   document.head.appendChild(style);
+
+  return true;
+}
+
+function initializeWhenReady() {
+  if (setupSpeedController()) return;
+
+  if (setupObserver) return;
+
+  setupObserver = new MutationObserver(() => {
+    if (setupSpeedController()) {
+      setupObserver.disconnect();
+      setupObserver = null;
+    }
+  });
+
+  setupObserver.observe(document.documentElement, {
+    childList: true,
+    subtree: true
+  });
 }
 
 // --- EVENT DRIVEN INITIALIZATION ---
 document.addEventListener('yt-navigate-finish', () => {
-  setTimeout(setupSpeedController, 500);
+  setTimeout(initializeWhenReady, 500);
 });
 
 window.addEventListener('load', () => {
-  setTimeout(setupSpeedController, 500);
+  setTimeout(initializeWhenReady, 500);
 });
+
+initializeWhenReady();
 
 // --- HOTKEY LOGIC ---
 document.addEventListener('keydown', (event) => {
